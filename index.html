@@ -409,6 +409,25 @@
       color: var(--expense);
     }
 
+    .btn-edit {
+      background: #F1F5F9;
+      border: none;
+      color: #94A3B8;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-edit:hover {
+      background: #DBEAFE;
+      color: #2563EB;
+    }
+
     /* Empty state */
     .empty-state {
       text-align: center;
@@ -1196,6 +1215,9 @@
             </div>
             <div class="tx-right">
               <span class="tx-amount ${amtClass}">${sign}฿${Number(t.amount).toLocaleString('th-TH', { minimumFractionDigits: 2 })}</span>
+              <button class="btn-edit" title="แก้ไขรายการ" onclick="openAddModal('${t.type}', '${t.id}')">
+                <i data-lucide="pencil" style="width: 14px; height: 14px;"></i>
+              </button>
               <button class="btn-delete" title="ลบรายการ" onclick="deleteTransaction('${t.id}')">
                 <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
               </button>
@@ -1213,16 +1235,38 @@
       return found || { id: 'other', name: catId || 'อื่นๆ', icon: '📦' };
     }
 
-    // --- Add/Delete Transactions ---
-    function openAddModal(type = 'expense') {
+    // --- Add/Edit/Delete Transactions ---
+    let editingTxId = null;
+
+    function openAddModal(type = 'expense', txId = null) {
+      editingTxId = null;
       setType(type);
       document.getElementById('amountInput').value = '';
       document.getElementById('noteInput').value = '';
       document.getElementById('dateInput').valueAsDate = new Date();
+      document.getElementById('modalTitle').innerText = 'บันทึกรายการใหม่';
+      document.getElementById('submitBtn').innerText = 'บันทึกข้อมูล';
+
+      // Edit mode: prefill from existing transaction
+      if (txId) {
+        const tx = state.transactions.find(x => String(x.id) === String(txId));
+        if (tx) {
+          editingTxId = txId;
+          setType(tx.type);
+          state.selectedCategory = tx.category;
+          renderCategoryGrid();
+          document.getElementById('amountInput').value = tx.amount;
+          document.getElementById('noteInput').value = tx.note || '';
+          if (tx.date) document.getElementById('dateInput').value = tx.date;
+          document.getElementById('modalTitle').innerText = 'แก้ไขรายการ';
+          document.getElementById('submitBtn').innerText = 'บันทึกการแก้ไข';
+        }
+      }
       document.getElementById('addTxModal').classList.add('open');
     }
 
     function closeModal() {
+      editingTxId = null;
       document.getElementById('addTxModal').classList.remove('open');
     }
 
@@ -1268,6 +1312,27 @@
 
       if (!amount || amount <= 0) {
         showToast('กรุณาระบุจำนวนเงินที่ถูกต้อง');
+        return;
+      }
+
+      if (editingTxId) {
+        // UPDATE existing transaction
+        const idx = state.transactions.findIndex(x => String(x.id) === String(editingTxId));
+        if (idx >= 0) {
+          const updated = Object.assign({}, state.transactions[idx], {
+            date: date,
+            type: state.selectedType,
+            category: state.selectedCategory,
+            amount: amount,
+            note: note
+          });
+          state.transactions[idx] = updated;
+          localStorage.setItem('mpt_tx_cache', JSON.stringify(state.transactions));
+          closeModal();
+          refreshDashboard();
+          showToast('แก้ไขรายการเรียบร้อยแล้ว');
+          sendToGoogleSheets('update', { data: updated });
+        }
         return;
       }
 
