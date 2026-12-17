@@ -1054,7 +1054,7 @@
         const json = await res.json();
         
         if (json.status === 'success') {
-          state.transactions = json.data;
+          state.transactions = (json.data || []).filter(x => !String(x.id || '').startsWith('fxalert_'));
           localStorage.setItem('mpt_tx_cache', JSON.stringify(state.transactions));
           if (json.storage) {
             state.storageInfo = json.storage;
