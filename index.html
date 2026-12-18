@@ -428,6 +428,18 @@
       color: #2563EB;
     }
 
+    /* Calendar */
+    .cal-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+    .cal-month-label { font-size:15px; font-weight:600; color:var(--text-main); }
+    .cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+    .cal-dow { text-align:center; font-size:11px; color:var(--text-muted); padding:2px 0; }
+    .cal-cell { aspect-ratio:1/1.05; border-radius:10px; background:var(--card-bg); border:1px solid var(--border-color); padding:3px 2px; display:flex; flex-direction:column; align-items:center; cursor:pointer; overflow:hidden; }
+    .cal-cell.empty { background:transparent; border:none; cursor:default; }
+    .cal-cell.today { border-color:var(--primary); box-shadow:0 0 0 2px rgba(255,107,139,.25); }
+    .cal-day { font-size:11px; font-weight:500; color:var(--text-main); line-height:1.2; }
+    .cal-exp { font-size:9px; color:var(--expense); font-weight:600; line-height:1.1; }
+    .cal-inc { font-size:9px; color:var(--income); font-weight:600; line-height:1.1; }
+
     /* Empty state */
     .empty-state {
       text-align: center;
@@ -856,6 +868,24 @@
       </div>
     </main>
 
+    <!-- Tab: Calendar -->
+    <main id="tabCalendar" class="tab-content">
+      <div class="section-header" style="margin-bottom: 16px;">
+        <h2 class="section-title">ปฏิทินรายจ่ายรายวัน</h2>
+      </div>
+      <div class="cal-nav">
+        <button class="month-btn" style="background:#F1F5F9;color:#1E293B" onclick="calMonth(-1)">‹</button>
+        <span class="cal-month-label" id="calMonthLabel">—</span>
+        <button class="month-btn" style="background:#F1F5F9;color:#1E293B" onclick="calMonth(1)">›</button>
+      </div>
+      <div class="cal-grid" id="calDow"></div>
+      <div class="cal-grid" id="calGrid" style="margin-top:4px"></div>
+      <div style="font-size:11px;color:var(--text-muted);margin-top:12px;line-height:1.6">
+        สีแดงเข้ม = วันนั้นใช้จ่ายเยอะ · แตะวันที่เพื่อดูรายละเอียด<br>
+        (แดง = รายจ่าย · เขียว = รายรับ · k = พัน)
+      </div>
+    </main>
+
     <!-- Tab 3: Settings & Google Sheets Sync -->
     <main id="tabSettings" class="tab-content">
       <div class="section-header" style="margin-bottom: 16px;">
@@ -899,6 +929,15 @@
           <i data-lucide="download"></i> ส่งออกไฟล์ CSV
         </button>
       </div>
+
+      <!-- App Update Card -->
+      <div class="settings-card">
+        <h3 style="font-size: 14px; font-weight: 600; margin-bottom: 8px;">🔄 อัปเดตแอป</h3>
+        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+          ถ้าเปิดแล้วยังเห็นหน้าเก่า (ไม่มีเมนูปฏิทิน) กดปุ่มนี้เพื่อล้างแคชและโหลดเวอร์ชันล่าสุด
+        </p>
+        <button class="btn-submit" onclick="forceUpdate()" style="margin-top:0; padding:10px;">อัปเดตเป็นเวอร์ชันล่าสุด</button>
+      </div>
     </main>
   </div>
 
@@ -911,6 +950,10 @@
     <button class="nav-item" onclick="switchTab('tabAnalytics', this)">
       <i data-lucide="bar-chart-3"></i>
       <span>สถิติ</span>
+    </button>
+    <button class="nav-item" onclick="switchTab('tabCalendar', this)">
+      <i data-lucide="calendar-days"></i>
+      <span>ปฏิทิน</span>
     </button>
     <button class="nav-item" onclick="switchTab('tabSettings', this)">
       <i data-lucide="settings"></i>
@@ -964,6 +1007,17 @@
     </div>
   </div>
 
+  <!-- Day Detail Modal -->
+  <div class="modal-overlay" id="dayModal" onclick="if(event.target === this) closeDayModal()">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title" id="dayTitle">—</h3>
+        <button class="modal-close" onclick="closeDayModal()"><i data-lucide="x"></i></button>
+      </div>
+      <div id="dayBody"></div>
+    </div>
+  </div>
+
   <!-- AI Scanning Overlay Loading Modal -->
   <div class="modal-overlay" id="aiScanModal">
     <div class="modal-sheet" style="text-align: center; border-radius: 24px;">
@@ -1004,6 +1058,7 @@
 
     let state = {
       currentDate: new Date(),
+      calDate: new Date(),
       transactions: [],
       selectedType: 'expense',
       selectedCategory: 'food',
@@ -1172,6 +1227,9 @@
 
       // Render Charts
       renderCharts(currentMonthTx);
+
+      // Render Calendar
+      renderCalendar();
 
       // Update storage display
       updateStorageDisplay();
@@ -1603,7 +1661,105 @@
       showToast('ดาวน์โหลดไฟล์ CSV เรียบร้อย');
     }
 
+    // --- Calendar ---
+    const FCAL_MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+    const FCAL_DOW = ['อา','จ','อ','พ','พฤ','ศ','ส'];
+
+    function calShort(n){
+      n = Number(n);
+      if (n >= 1000000) return (n/1000000).toFixed(1)+'M';
+      if (n >= 1000) return (n/1000).toFixed(n>=10000?0:1)+'k';
+      return Math.round(n).toString();
+    }
+
+    function renderCalendar(){
+      const grid = document.getElementById('calGrid');
+      if (!grid) return;
+      const dow = document.getElementById('calDow');
+      if (dow && !dow.dataset.done) { dow.innerHTML = FCAL_DOW.map(d=>`<div class="cal-dow">${d}</div>`).join(''); dow.dataset.done='1'; }
+      const y = state.calDate.getFullYear(), m = state.calDate.getMonth();
+      document.getElementById('calMonthLabel').innerText = `${FCAL_MONTHS[m]} ${y+543}`;
+
+      const exp = {}, inc = {};
+      state.transactions.forEach(t => {
+        const d = new Date(t.date);
+        if (d.getFullYear()===y && d.getMonth()===m) {
+          const dd = d.getDate();
+          if (t.type === 'income') inc[dd] = (inc[dd]||0) + Number(t.amount);
+          else exp[dd] = (exp[dd]||0) + Number(t.amount);
+        }
+      });
+      const first = new Date(y, m, 1).getDay();
+      const days = new Date(y, m+1, 0).getDate();
+      const today = new Date();
+      const maxE = Math.max(1, ...Object.values(exp));
+      let html = '';
+      for (let i=0;i<first;i++) html += '<div class="cal-cell empty"></div>';
+      for (let d=1; d<=days; d++){
+        const e = exp[d]||0, iv = inc[d]||0;
+        const isToday = today.getFullYear()===y && today.getMonth()===m && today.getDate()===d;
+        const alpha = e>0 ? (0.08 + (e/maxE)*0.30) : 0;
+        const bg = e>0 ? `background:rgba(255,71,87,${alpha.toFixed(2)})` : '';
+        html += `<div class="cal-cell${isToday?' today':''}" style="${bg}" onclick="openDay(${y},${m},${d})">
+          <span class="cal-day">${d}</span>
+          ${e>0?`<span class="cal-exp">-${calShort(e)}</span>`:''}
+          ${iv>0?`<span class="cal-inc">+${calShort(iv)}</span>`:''}
+        </div>`;
+      }
+      grid.innerHTML = html;
+    }
+
+    function calMonth(delta){
+      state.calDate.setMonth(state.calDate.getMonth()+delta);
+      renderCalendar();
+    }
+
+    function openDay(y,m,d){
+      const items = state.transactions.filter(t => {
+        const dd = new Date(t.date);
+        return dd.getFullYear()===y && dd.getMonth()===m && dd.getDate()===d;
+      });
+      let inc=0, exp=0;
+      items.forEach(t=>{ if(t.type==='income') inc+=Number(t.amount); else exp+=Number(t.amount); });
+      document.getElementById('dayTitle').innerText = `${d} ${FCAL_MONTHS[m]} ${y+543}`;
+      const head = items.length ? `
+        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:12px;padding:10px;background:#F8FAFC;border-radius:10px">
+          <span style="color:var(--income);font-weight:600">รายรับ +฿${inc.toLocaleString('th-TH',{minimumFractionDigits:2})}</span>
+          <span style="color:var(--expense);font-weight:600">รายจ่าย -฿${exp.toLocaleString('th-TH',{minimumFractionDigits:2})}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">${items.length} รายการ</div>` : '';
+      const body = items.length ? items.map(t=>{
+        const c = getCategoryInfo(t.type, t.category);
+        const isInc = t.type==='income';
+        return `<div class="tx-item" style="margin-bottom:8px">
+          <div class="tx-left">
+            <div class="tx-cat-icon" style="background:${isInc?'#EAFBF1':'#FFEAEA'}">${c.icon}</div>
+            <div class="tx-details"><span class="tx-title">${escapeHtml(t.note||c.name)}</span><span class="tx-meta">${escapeHtml(c.name)}</span></div>
+          </div>
+          <span class="tx-amount ${isInc?'income':'expense'}">${isInc?'+':'-'}฿${Number(t.amount).toLocaleString('th-TH',{minimumFractionDigits:2})}</span>
+        </div>`;
+      }).join('') : '<div class="empty-state"><i data-lucide="calendar-x"></i><p>ไม่มีรายการในวันนี้</p></div>';
+      document.getElementById('dayBody').innerHTML = head + body;
+      document.getElementById('dayModal').classList.add('open');
+      lucide.createIcons();
+    }
+
+    function closeDayModal(){
+      document.getElementById('dayModal').classList.remove('open');
+    }
+
     // --- Tab Navigation ---
+    async function forceUpdate(){
+      try{
+        if('caches' in window){ const ks = await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }
+        if(navigator.serviceWorker){
+          const rs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(rs.map(r=>r.unregister()));
+        }
+      }catch(e){}
+      location.reload();
+    }
+
     function switchTab(tabId, el) {
       document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
       document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
@@ -1612,6 +1768,9 @@
 
       if (tabId === 'tabAnalytics') {
         refreshDashboard();
+      }
+      if (tabId === 'tabCalendar') {
+        renderCalendar();
       }
     }
 

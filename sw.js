@@ -1,11 +1,16 @@
+// Smart Expenses — service worker (set-v2)
+// เข้ามาแบบสดเสมอสำหรับหน้าแอป (no-store) เพื่อให้อัปเดตถึงมือถือทันที
 self.addEventListener('install', e => self.skipWaiting());
-self.addEventListener('activate', e => self.clients.claim());
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    caches.open('set-v1').then(cache =>
-      fetch(e.request).then(res => { try { cache.put(e.request, res.clone()); } catch(_){} return res; })
-        .catch(() => cache.match(e.request))
-    )
-  );
+  const req = e.request;
+  if (req.destination === 'document' || req.mode === 'navigate') {
+    e.respondWith(fetch(req, { cache: 'no-store' }).catch(() => caches.match(req)));
+  }
 });
